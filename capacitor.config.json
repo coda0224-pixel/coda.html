@@ -1,0 +1,9 @@
+
+{
+  "appId": "com.coda.pos",
+  "appName": "CODA POS",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  }
+}
