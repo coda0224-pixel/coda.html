@@ -1314,10 +1314,29 @@
             document.getElementById("action-fallback-panel").classList.remove("hidden");
         }
 
-        // Print receipt (58mm thermal / PDF) with clean popup print window + fallback
+        // Export the same inline CODA SVG logo used as the on-screen fallback.
+        // This keeps the logo available even when the separate PNG file is not bundled.
+        function getReceiptLogoDataUrl() {
+            const receiptSvg = document.querySelector("#receipt-card svg");
+            if (receiptSvg) {
+                const clone = receiptSvg.cloneNode(true);
+                clone.classList.remove("hidden");
+                clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+                clone.setAttribute("width", "160");
+                clone.setAttribute("height", "160");
+                const svgText = new XMLSerializer().serializeToString(clone);
+                return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svgText);
+            }
+            const receiptImg = document.querySelector("#receipt-card img");
+            if (receiptImg && receiptImg.complete && receiptImg.naturalWidth > 0) return receiptImg.src;
+            return "";
+        }
+
+        // Print receipt (58mm thermal / PDF) with CODA logo included.
         function printReceipt() {
             if (!currentReceiptSale) return;
             const sale = currentReceiptSale;
+            const logoDataUrl = getReceiptLogoDataUrl();
 
             const itemsRows = sale.items.map(item => `
                 <div style="display:flex;justify-content:space-between;gap:6px;margin:4px 0;">
@@ -1342,6 +1361,7 @@
   @page { size: 58mm auto; margin: 2mm; }
   body { font-family: Arial, sans-serif; width: 54mm; margin: 0 auto; padding: 2mm; color: #000; font-size: 11px; }
   .center { text-align: center; }
+  .logo { display:block; width:64px; height:64px; object-fit:contain; margin:0 auto 6px; }
   .bold { font-weight: bold; }
   .hr { border-top: 1px dashed #000; margin: 6px 0; }
   .row { display: flex; justify-content: space-between; margin: 3px 0; }
@@ -1349,6 +1369,7 @@
 </head>
 <body>
   <div class="center">
+    ${logoDataUrl ? `<img class="logo" src="${logoDataUrl}" alt="Logo CODA">` : ""}
     <div class="bold" style="font-size:12px;">${escapeHtml(COMPANY_INFO.name)}</div>
     <div class="bold">${COMPANY_INFO.shortName}</div>
     <div>${escapeHtml(COMPANY_INFO.address)}</div>
@@ -1378,13 +1399,20 @@
                     win.document.write(printHtml);
                     win.document.close();
                     win.focus();
-                    setTimeout(() => {
+                    const printLogo = win.document.querySelector(".logo");
+                    const logoReady = printLogo && !printLogo.complete
+                        ? new Promise(resolve => {
+                            printLogo.onload = resolve;
+                            printLogo.onerror = resolve;
+                        })
+                        : Promise.resolve();
+                    logoReady.then(() => setTimeout(() => {
                         try {
                             win.print();
                         } catch (e) {
                             window.print();
                         }
-                    }, 200);
+                    }, 150));
                     return;
                 }
             } catch (err) {
@@ -1405,11 +1433,21 @@
         }
 
         // Render receipt onto HTML5 Canvas, trigger PNG download, and display inline preview image
-        function downloadReceiptImage() {
+        async function downloadReceiptImage() {
             if (!currentReceiptSale) return;
             const sale = currentReceiptSale;
 
             try {
+                const logoDataUrl = getReceiptLogoDataUrl();
+                let logoImage = null;
+                if (logoDataUrl) {
+                    logoImage = new Image();
+                    logoImage.src = logoDataUrl;
+                    await new Promise((resolve, reject) => {
+                        logoImage.onload = resolve;
+                        logoImage.onerror = reject;
+                    });
+                }
                 const scale = 2;
                 const width = 420;
                 const pad = 24;
@@ -1420,7 +1458,7 @@
                 if (sale.customer && sale.customer.address) extraHeight += 20;
                 if (sale.method === "Kach") extraHeight += 42;
 
-                const height = 310 + (sale.items.length * 26) + extraHeight;
+                const height = 400 + (sale.items.length * 26) + extraHeight;
 
                 const canvas = document.createElement("canvas");
                 canvas.width = width * scale;
@@ -1438,7 +1476,11 @@
                 ctx.fillStyle = "#E63900";
                 ctx.fillRect(0, 8, width, 4);
 
-                let y = 34;
+                let y = 28;
+                if (logoImage) {
+                    ctx.drawImage(logoImage, (width - 76) / 2, y, 76, 76);
+                    y += 88;
+                }
                 ctx.textAlign = "center";
                 ctx.fillStyle = "#13294B";
                 ctx.font = "bold 15px Inter, Arial, sans-serif";
